@@ -25,6 +25,11 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import rw.ijisho.umuhinzi.domain.model.DiagnosisRecord
+import rw.ijisho.umuhinzi.data.repository.DiagnosisExecutor
 
 class MainActivity : ComponentActivity() {
 
@@ -34,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private val muted = Color.rgb(104, 119, 108)
 
     private var imageCapture: ImageCapture? = null
+    private lateinit var diagnosisExecutor: DiagnosisExecutor
 
     private val cameraPermission =
         registerForActivityResult(
@@ -50,6 +56,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = forest
         window.navigationBarColor = forest
+        diagnosisExecutor = DiagnosisExecutor(this)
         showHome()
     }
 
@@ -114,6 +121,22 @@ class MainActivity : ComponentActivity() {
         hero.addView(scanButton)
         root.addView(hero)
 
+        addSpace(root, 14)
+
+        val historyButton = Button(this).apply {
+            text = "AMATEKA Y'ISUZUMA  •  DIAGNOSIS HISTORY"
+            setOnClickListener {
+                showHistory()
+            }
+        }
+        root.addView(
+            historyButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
         addSpace(root, 26)
         root.addView(text("IBIHINGWA DUSHYIGIKIRA", 16f, forest, true))
         addSpace(root, 12)
@@ -148,6 +171,104 @@ class MainActivity : ComponentActivity() {
 
         scroll.addView(root)
         setContentView(scroll)
+    }
+
+    private fun showHistory() {
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(cream)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 24, 22, 24)
+        }
+
+        root.addView(text("AMATEKA Y'ISUZUMA", 23f, forest, true))
+        root.addView(text(
+            "Amafoto wafashe n'uko isuzuma ryayo rihagaze.",
+            14f, muted
+        ))
+
+        addSpace(root, 18)
+
+        val loading = text("Turimo gufungura amateka...", 15f, muted)
+        root.addView(loading)
+
+        val back = Button(this).apply {
+            text = "SUBIRA AHABANZA"
+            setOnClickListener { showHome() }
+        }
+        root.addView(back)
+
+        scroll.addView(root)
+        setContentView(scroll)
+
+        diagnosisExecutor.getAll { records ->
+            root.removeView(loading)
+
+            if (records.isEmpty()) {
+                root.addView(text(
+                    "Nta foto irabikwa. Fata ifoto y'ikibabi kugira ngo itangire kugaragara hano.",
+                    15f, muted
+                ))
+            } else {
+                root.addView(text(
+                    "Amafoto yabitswe: ${records.size}",
+                    17f, green, true
+                ))
+
+                records.forEach { record ->
+                    addSpace(root, 10)
+
+                    val date = SimpleDateFormat(
+                        "dd/MM/yyyy HH:mm",
+                        Locale.getDefault()
+                    ).format(Date(record.createdAt))
+
+                    val statusText = when (record.status) {
+                        DiagnosisRecord.STATUS_PENDING -> "Itegereje isuzuma rya AI"
+                        DiagnosisRecord.STATUS_COMPLETED -> "Isuzuma ryarangiye"
+                        DiagnosisRecord.STATUS_INCONCLUSIVE -> "Nta gisubizo gihamye"
+                        DiagnosisRecord.STATUS_FAILED -> "Isuzuma ntiryakunze"
+                        else -> record.status
+                    }
+
+                    val item = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(14, 14, 14, 14)
+                        setBackgroundColor(Color.WHITE)
+                    }
+
+                    item.addView(text("🌱 $date", 15f, forest, true))
+                    item.addView(text(
+                        "Igihingwa: ${record.crop}",
+                        14f, muted
+                    ))
+                    item.addView(text(
+                        "Indwara: ${record.disease}",
+                        14f, muted
+                    ))
+                    item.addView(text(
+                        "Imiterere: $statusText",
+                        14f, green, true
+                    ))
+
+                    if (record.confidence != null) {
+                        item.addView(text(
+                            "Confidence: ${(record.confidence * 100).toInt()}%",
+                            13f, muted
+                        ))
+                    }
+
+                    root.addView(
+                        item,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    )
+                }
+            }
+        }
     }
 
     private fun requestCamera() {
@@ -287,10 +408,21 @@ class MainActivity : ComponentActivity() {
                 override fun onImageSaved(
                     output: ImageCapture.OutputFileResults
                 ) {
-                    showMessage(
-                        "Ifoto yabitswe neza! Turakomeza kuyisesengura mu ntambwe ikurikira."
+                    val record = DiagnosisRecord(
+                        imagePath = photoFile.absolutePath,
+                        status = DiagnosisRecord.STATUS_PENDING,
+                        notes = "Ifoto yafashwe na camera. Itegereje AI model."
                     )
-                    showHome()
+
+                    diagnosisExecutor.save(record) { id ->
+                        if (id > 0) {
+                            showMessage("Ifoto yabitswe muri History. Isuzuma rya AI rirategerejwe.")
+                            showHistory()
+                        } else {
+                            showMessage("Ifoto yabitswe, ariko kuyandika muri History byanze.")
+                            showHome()
+                        }
+                    }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -307,6 +439,13 @@ class MainActivity : ComponentActivity() {
             View(this),
             LinearLayout.LayoutParams(1, height)
         )
+    }
+
+    override fun onDestroy() {
+        if (::diagnosisExecutor.isInitialized) {
+            diagnosisExecutor.shutdown()
+        }
+        super.onDestroy()
     }
 
     private fun showMessage(message: String) {
