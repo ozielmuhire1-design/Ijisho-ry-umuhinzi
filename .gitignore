@@ -8,3 +8,9 @@ local.properties
 __pycache__/
 *.pyc
 .venv/
+
+# Temporary model extraction and local backups
+tmp_model/
+*.backup
+*.before_ai
+*.before_branding

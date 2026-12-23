@@ -5,11 +5,12 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 class DiagnosisDatabase(context: Context) : SQLiteOpenHelper(
-    context,
+    context.applicationContext,
     DATABASE_NAME,
     null,
     DATABASE_VERSION
 ) {
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -27,7 +28,10 @@ class DiagnosisDatabase(context: Context) : SQLiteOpenHelper(
         )
 
         db.execSQL(
-            "CREATE INDEX index_diagnoses_created_at ON diagnoses(created_at)"
+            """
+            CREATE INDEX index_diagnoses_created_at
+            ON diagnoses(created_at)
+            """.trimIndent()
         )
     }
 
@@ -36,9 +40,22 @@ class DiagnosisDatabase(context: Context) : SQLiteOpenHelper(
         oldVersion: Int,
         newVersion: Int
     ) {
-        if (oldVersion < 2) {
-            // Future database migrations belong here.
-        }
+        // Never delete existing farmer records during an upgrade.
+        // Add explicit, tested migrations here before increasing DATABASE_VERSION.
+        throw IllegalStateException(
+            "No safe database migration defined: $oldVersion -> $newVersion"
+        )
+    }
+
+    override fun onDowngrade(
+        db: SQLiteDatabase,
+        oldVersion: Int,
+        newVersion: Int
+    ) {
+        // Prevent accidental downgrade from destroying existing records.
+        throw IllegalStateException(
+            "Database downgrade is not supported: $oldVersion -> $newVersion"
+        )
     }
 
     companion object {
